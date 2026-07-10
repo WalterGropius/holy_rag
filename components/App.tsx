@@ -11,13 +11,16 @@ import {
   titleFrom,
   uid,
 } from '@/lib/conversations';
-
-const SUGGESTIONS = [
-  { t: 'What does the Bible say about', b: 'forgiving your enemies?' },
-  { t: 'Explain the parable of', b: 'the prodigal son.' },
-  { t: 'Find verses about', b: 'hope in times of fear.' },
-  { t: 'Compare faith and works', b: 'in the book of James.' },
-];
+import {
+  BOOKS_EN,
+  BOOKS_CS,
+  LANGS,
+  SUGGESTIONS,
+  loadLang,
+  saveLang,
+  t,
+  type Lang,
+} from '@/lib/i18n';
 
 export default function App() {
   const [convos, setConvos] = useState<Conversation[]>([]);
@@ -26,11 +29,13 @@ export default function App() {
   const [streaming, setStreaming] = useState(false);
   const [status, setStatus] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [lang, setLangState] = useState<Lang>('en');
   const scrollRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
-  // Load from localStorage on mount.
+  // Load persisted language + conversations on mount.
   useEffect(() => {
+    setLangState(loadLang());
     const loaded = loadConversations();
     if (loaded.length) {
       setConvos(loaded);
@@ -42,7 +47,20 @@ export default function App() {
     }
   }, []);
 
-  // Persist on change.
+  // Reflect language on the document + persist it.
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+      document.title = `Holy RAG — ${t(lang, 'tagline')}`;
+    }
+  }, [lang]);
+
+  const setLang = useCallback((l: Lang) => {
+    setLangState(l);
+    saveLang(l);
+  }, []);
+
+  // Persist conversations on change.
   useEffect(() => {
     if (convos.length) saveConversations(convos);
   }, [convos]);
@@ -121,7 +139,7 @@ export default function App() {
       }));
       setInput('');
       setStreaming(true);
-      setStatus('Consulting scripture…');
+      setStatus(t(lang, 'consulting'));
 
       const patchAssistant = (fn: (m: UIMessage) => UIMessage) =>
         updateActive((c) => ({
@@ -136,6 +154,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             messages: [...priorMessages, { role: 'user', content }],
+            lang,
           }),
         });
         if (!res.ok || !res.body) throw new Error(`Request failed (${res.status})`);
@@ -199,7 +218,7 @@ export default function App() {
         setStatus('');
       }
     },
-    [active, streaming, updateActive]
+    [active, streaming, updateActive, lang]
   );
 
   const onSubmit = (e: React.FormEvent) => {
@@ -224,6 +243,7 @@ export default function App() {
 
   const messages = active?.messages ?? [];
   const showEmpty = messages.length === 0;
+  const suggestions = SUGGESTIONS[lang];
 
   return (
     <div className="app">
@@ -235,11 +255,11 @@ export default function App() {
           <span className="logo">✝️</span>
           <span className="name">
             Holy RAG
-            <small>The ChatGPT of the Bible</small>
+            <small>{t(lang, 'tagline')}</small>
           </span>
         </div>
         <button className="new-btn" onClick={startNew}>
-          ＋ New conversation
+          ＋ {t(lang, 'newConversation')}
         </button>
         <div className="convo-list">
           {convos.map((c) => (
@@ -251,10 +271,14 @@ export default function App() {
                 setSidebarOpen(false);
               }}
             >
-              <span className="title">{c.title}</span>
+              <span className="title">
+                {c.title === 'New conversation'
+                  ? t(lang, 'newConversation')
+                  : c.title}
+              </span>
               <button
                 className="del"
-                title="Delete"
+                title={t(lang, 'delete')}
                 onClick={(e) => {
                   e.stopPropagation();
                   deleteConvo(c.id);
@@ -265,9 +289,22 @@ export default function App() {
             </div>
           ))}
         </div>
-        <div className="sidebar-foot">
-          Answers are grounded in the King James Version via full-text &amp;
-          semantic search. Conversations are saved only in your browser.
+        <div className="sidebar-foot">{t(lang, 'sidebarFoot')}</div>
+        <div className="lang-switch" role="group" aria-label={t(lang, 'language')}>
+          <span className="lang-globe" aria-hidden="true">
+            🌐
+          </span>
+          {LANGS.map((l) => (
+            <button
+              key={l}
+              type="button"
+              className={`lang-opt ${l === lang ? 'active' : ''}`}
+              aria-pressed={l === lang}
+              onClick={() => setLang(l)}
+            >
+              {l.toUpperCase()}
+            </button>
+          ))}
         </div>
       </aside>
 
@@ -275,7 +312,7 @@ export default function App() {
         <button
           className="menu-btn"
           onClick={() => setSidebarOpen((v) => !v)}
-          aria-label="Menu"
+          aria-label={t(lang, 'menu')}
         >
           ☰
         </button>
@@ -283,14 +320,10 @@ export default function App() {
         <div className="messages" ref={scrollRef}>
           {showEmpty ? (
             <div className="empty">
-              <h1>Ask anything about the Bible</h1>
-              <p>
-                Every answer is grounded in scripture and cited, using full-text
-                and semantic search across all 31,102 verses and 1,189 chapters
-                of the King James Version.
-              </p>
+              <h1>{t(lang, 'emptyTitle')}</h1>
+              <p>{t(lang, 'emptyBody')}</p>
               <div className="suggestions">
-                {SUGGESTIONS.map((s, i) => (
+                {suggestions.map((s, i) => (
                   <button
                     key={i}
                     className="suggestion"
@@ -304,7 +337,7 @@ export default function App() {
           ) : (
             <div className="thread">
               {messages.map((m) => (
-                <MessageView key={m.id} m={m} />
+                <MessageView key={m.id} m={m} lang={lang} />
               ))}
               {streaming && status && (
                 <div className="thread-status status">
@@ -327,28 +360,26 @@ export default function App() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder="Ask about a verse, theme, story, or teaching…"
+              placeholder={t(lang, 'composerPlaceholder')}
               rows={1}
             />
             <button
               className="send"
               type="submit"
               disabled={streaming || !input.trim()}
-              aria-label="Send"
+              aria-label={t(lang, 'send')}
             >
               {streaming ? '…' : '↑'}
             </button>
           </form>
-          <div className="composer-hint">
-            Holy RAG can make mistakes. Always verify with the cited scripture.
-          </div>
+          <div className="composer-hint">{t(lang, 'composerHint')}</div>
         </div>
       </main>
     </div>
   );
 }
 
-function MessageView({ m }: { m: UIMessage }) {
+function MessageView({ m, lang }: { m: UIMessage; lang: Lang }) {
   return (
     <div className={`msg ${m.role}`}>
       <div className="avatar">{m.role === 'user' ? '🧑' : '✝️'}</div>
@@ -356,7 +387,7 @@ function MessageView({ m }: { m: UIMessage }) {
         <div className="content">{highlightRefs(m.content)}</div>
         {m.role === 'assistant' && m.citations && m.citations.length > 0 && (
           <div className="citations">
-            <div className="citations-head">Scripture referenced</div>
+            <div className="citations-head">{t(lang, 'citationsHead')}</div>
             {m.citations.map((c) => (
               <div className="cite" key={c.ref}>
                 <div className="cite-ref">{c.ref}</div>
@@ -370,9 +401,18 @@ function MessageView({ m }: { m: UIMessage }) {
   );
 }
 
-// Highlight inline references like (John 3:16) or (1 Corinthians 13:4-7).
-const REF_SPLIT = /(\((?:[1-3]\s)?[A-Z][A-Za-z]+(?:\s[A-Z][a-z]+)?\s\d+:\d+(?:-\d+)?\))/g;
-const REF_TEST = /^\((?:[1-3]\s)?[A-Z][A-Za-z]+(?:\s[A-Z][a-z]+)?\s\d+:\d+(?:-\d+)?\)$/;
+// Highlight inline references like (John 3:16) or (Jan 3:16) / (1 Corinthians
+// 13:4-7) in either language. Built from the known book names so both English
+// and Czech references the model writes get styled.
+const BOOK_ALT = Array.from(new Set([...BOOKS_EN, ...BOOKS_CS]))
+  .sort((a, b) => b.length - a.length)
+  .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|');
+const REF_SPLIT = new RegExp(
+  `(\\((?:${BOOK_ALT})\\s\\d+:\\d+(?:-\\d+)?\\))`,
+  'g'
+);
+const REF_TEST = new RegExp(`^\\((?:${BOOK_ALT})\\s\\d+:\\d+(?:-\\d+)?\\)$`);
 
 function highlightRefs(text: string): React.ReactNode {
   if (!text) return text;

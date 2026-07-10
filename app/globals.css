@@ -132,7 +132,7 @@ button {
   color: #e08a8a;
 }
 .sidebar-foot {
-  padding: 10px 16px 14px;
+  padding: 10px 16px 10px;
   border-top: 1px solid var(--border);
   font-size: 11px;
   color: var(--text-dim);
@@ -141,6 +141,40 @@ button {
 .sidebar-foot a {
   color: var(--accent);
   text-decoration: none;
+}
+
+/* ---------------- Language switch (bottom-left) ---------------- */
+.lang-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px 14px;
+}
+.lang-switch .lang-globe {
+  font-size: 13px;
+  opacity: 0.7;
+  margin-right: 2px;
+}
+.lang-opt {
+  min-width: 38px;
+  padding: 5px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+.lang-opt:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.lang-opt.active {
+  color: #241c0c;
+  background: linear-gradient(180deg, var(--accent), var(--accent-2));
+  border-color: var(--accent-2);
 }
 
 /* ---------------- Main / chat ---------------- */

@@ -271,7 +271,11 @@ export default function App() {
                 setSidebarOpen(false);
               }}
             >
-              <span className="title">{c.title}</span>
+              <span className="title">
+                {c.title === 'New conversation'
+                  ? t(lang, 'newConversation')
+                  : c.title}
+              </span>
               <button
                 className="del"
                 title={t(lang, 'delete')}

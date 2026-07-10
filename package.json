@@ -9,8 +9,9 @@
     "start": "next start",
     "lint": "next lint",
     "data:fetch": "node scripts/fetch-bible.mjs",
+    "data:fetch-cs": "node scripts/fetch-bible-cs.mjs",
     "data:embed": "node scripts/build-embeddings.mjs",
-    "data:build": "npm run data:fetch && npm run data:embed"
+    "data:build": "npm run data:fetch && npm run data:embed && npm run data:fetch-cs"
   },
   "dependencies": {
     "@xenova/transformers": "2.17.2",

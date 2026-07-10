@@ -4,15 +4,20 @@
 //
 // Falls back to a pure retrieval answer when no LLM_API_KEY is configured, so
 // the app is fully functional out of the box with no keys.
+//
+// The request carries a `lang` ('en' | 'cs'): it selects the system prompt,
+// localizes tool activity + retrieval copy, and makes every returned reference
+// and verse come back in that language (KJV / Bible kralická).
 
 import { NextRequest } from 'next/server';
 import {
-  SYSTEM_PROMPT,
+  systemPrompt,
   chatCompletion,
   runTool,
   hasLLM,
 } from '@/lib/llm';
-import { vectorSearch } from '@/lib/search';
+import { vectorSearch, fulltextSearch } from '@/lib/search';
+import { coerceLang, t, fmt, type Lang } from '@/lib/i18n';
 import type { ChatMessage, SearchHit } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -35,9 +40,11 @@ function ndjson(obj: unknown): Uint8Array {
 
 export async function POST(req: NextRequest) {
   let history: ClientMessage[];
+  let lang: Lang = 'en';
   try {
     const body = await req.json();
     history = Array.isArray(body?.messages) ? body.messages : [];
+    lang = coerceLang(body?.lang);
   } catch {
     return new Response('Bad request', { status: 400 });
   }
@@ -62,14 +69,14 @@ export async function POST(req: NextRequest) {
 
       try {
         if (!hasLLM()) {
-          await retrievalOnly(lastUser.content, send, addCitations);
+          await retrievalOnly(lastUser.content, send, addCitations, lang);
           send({ type: 'done' });
           controller.close();
           return;
         }
 
         const messages: ChatMessage[] = [
-          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'system', content: systemPrompt(lang) },
           ...recent.map((m) => ({ role: m.role, content: m.content } as ChatMessage)),
         ];
 
@@ -94,9 +101,9 @@ export async function POST(req: NextRequest) {
             }
             send({
               type: 'status',
-              v: labelForTool(call.function.name, args),
+              v: labelForTool(call.function.name, args, lang),
             });
-            const { hits, text } = await runTool(call.function.name, args);
+            const { hits, text } = await runTool(call.function.name, args, lang);
             addCitations(hits);
             messages.push({
               role: 'tool',
@@ -114,13 +121,12 @@ export async function POST(req: NextRequest) {
               ...messages,
               {
                 role: 'user',
-                content:
-                  'Based on the scripture retrieved above, answer my question now with citations.',
+                content: t(lang, 'wrapPrompt'),
               },
             ],
             false
           );
-          finalText = wrap.content || 'I was unable to compose an answer.';
+          finalText = wrap.content || t(lang, 'answerFallback');
         }
 
         await streamText(finalText, send);
@@ -130,7 +136,7 @@ export async function POST(req: NextRequest) {
         send({ type: 'error', v: (err as Error).message });
         // Best-effort graceful fallback to retrieval if the LLM failed.
         try {
-          await retrievalOnly(lastUser.content, send, addCitations);
+          await retrievalOnly(lastUser.content, send, addCitations, lang);
         } catch {
           /* noop */
         }
@@ -148,19 +154,26 @@ export async function POST(req: NextRequest) {
   });
 }
 
-function labelForTool(name: string, args: Record<string, unknown>): string {
-  const q = String(args.query ?? args.book ?? '');
+function labelForTool(
+  name: string,
+  args: Record<string, unknown>,
+  lang: Lang
+): string {
+  const q = String(args.query ?? '');
   switch (name) {
     case 'search_scripture':
-      return `Searching scripture for “${q}”…`;
+      return fmt(t(lang, 'toolSearchScripture'), { q });
     case 'keyword_search':
-      return `Looking up the words “${q}”…`;
+      return fmt(t(lang, 'toolKeyword'), { q });
     case 'search_chapters':
-      return `Finding chapters about “${q}”…`;
+      return fmt(t(lang, 'toolChapters'), { q });
     case 'get_passage':
-      return `Reading ${args.book} ${args.chapter}…`;
+      return fmt(t(lang, 'toolPassage'), {
+        book: String(args.book ?? ''),
+        chapter: String(args.chapter ?? ''),
+      });
     default:
-      return 'Consulting scripture…';
+      return t(lang, 'toolDefault');
   }
 }
 
@@ -175,22 +188,24 @@ async function streamText(text: string, send: (o: unknown) => void) {
 async function retrievalOnly(
   query: string,
   send: (o: unknown) => void,
-  addCitations: (hits: SearchHit[]) => void
+  addCitations: (hits: SearchHit[]) => void,
+  lang: Lang
 ) {
-  send({ type: 'status', v: `Searching scripture for “${query}”…` });
-  const hits = await vectorSearch(query, 6, 'verse');
+  send({ type: 'status', v: fmt(t(lang, 'toolSearchScripture'), { q: query }) });
+  // No LLM to translate the query into the English vector space, so in Czech
+  // mode use the native Czech keyword index; English keeps semantic search.
+  const hits =
+    lang === 'cs'
+      ? await fulltextSearch(query, 6, 'cs')
+      : await vectorSearch(query, 6, 'verse', 'en');
   addCitations(hits);
   if (hits.length === 0) {
-    await streamText(
-      'I could not find scripture matching that. Try rephrasing your question.',
-      send
-    );
+    await streamText(t(lang, 'retrievalNoMatch'), send);
     return;
   }
-  const intro =
-    'Here are the passages most relevant to your question (no LLM key configured, so this is a direct scripture search):\n\n';
-  const body = hits.map((h) => `• (${h.ref}) “${h.text}”`).join('\n\n');
-  const outro =
-    '\n\nSet an LLM_API_KEY (e.g. a free Groq key) to get conversational, synthesized answers.';
+  const quote = (s: string) => (lang === 'cs' ? `„${s}“` : `"${s}"`);
+  const intro = t(lang, 'retrievalIntro');
+  const body = hits.map((h) => `• (${h.ref}) ${quote(h.text)}`).join('\n\n');
+  const outro = t(lang, 'retrievalOutro');
   await streamText(intro + body + outro, send);
 }

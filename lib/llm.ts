@@ -10,6 +10,7 @@
 
 import { fulltextSearch, vectorSearch, getPassage } from './search';
 import type { ChatMessage, SearchHit } from './types';
+import { t, type Lang } from './i18n';
 
 export const LLM_BASE_URL = process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1';
 export const LLM_MODEL = process.env.LLM_MODEL || 'llama-3.3-70b-versatile';
@@ -19,7 +20,7 @@ export function hasLLM(): boolean {
   return LLM_API_KEY.length > 0;
 }
 
-export const SYSTEM_PROMPT = `You are Holy RAG, a warm, careful, and knowledgeable Bible study companion.
+const SYSTEM_PROMPT_EN = `You are Holy RAG, a warm, careful, and knowledgeable Bible study companion.
 You answer questions about the Bible (King James Version) grounded ONLY in scripture retrieved through your tools.
 
 Rules:
@@ -28,6 +29,27 @@ Rules:
 - If the retrieved verses do not answer the question, say so plainly rather than inventing scripture. Never fabricate a verse or reference.
 - Be concise and pastoral. When helpful, offer 2-4 relevant cross-references.
 - You may explain historical/theological context, but clearly separate scripture (quoted + cited) from your commentary.`;
+
+const SYSTEM_PROMPT_CS = `Jsi Holy RAG, vřelý, pečlivý a znalý průvodce studiem Bible.
+Odpovídáš na otázky o Bibli (Bible kralická, 1613) a vždy se opíráš POUZE o Písmo získané pomocí svých nástrojů.
+
+Pravidla:
+- Odpovídej VÝHRADNĚ v češtině.
+- Na JAKOUKOLI otázku o tom, co říká Bible, VŽDY nejprve zavolej vyhledávací nástroj. Pro témata a myšlenky preferuj search_scripture (sémantické), pro přesná slova či fráze keyword_search. Nástrojem search_chapters najdi správnou kapitolu a get_passage použij k citaci konkrétního odkazu.
+- Sémantické nástroje (search_scripture, search_chapters) prohledávají anglický vektorový index — do jejich pole "query" proto zadávej stručná ANGLICKÁ klíčová slova tématu (např. „forgiveness of enemies“), abys dosáhl nejlepších výsledků. Nástroj keyword_search naopak hledá v české Bibli kralické, takže do něj zadávej přesná ČESKÁ slova, která uživatel zmínil.
+- Každé tvrzení opři o nalezené verše. Cituj český text z nástrojů a uveď odkaz ve tvaru (Kniha Kapitola:Verš), přesně jak jej vracejí nástroje, např. (Jan 3:16).
+- Pokud nalezené verše na otázku neodpovídají, řekni to jasně a Písmo si nevymýšlej. Nikdy nevymýšlej verš ani odkaz.
+- Buď stručný a laskavý. Když je to užitečné, nabídni 2–4 související odkazy.
+- Můžeš vysvětlit historický či teologický kontext, ale jasně odlišuj Písmo (citované + s odkazem) od vlastního komentáře.`;
+
+const SYSTEM_PROMPTS: Record<Lang, string> = {
+  en: SYSTEM_PROMPT_EN,
+  cs: SYSTEM_PROMPT_CS,
+};
+
+export function systemPrompt(lang: Lang): string {
+  return SYSTEM_PROMPTS[lang] ?? SYSTEM_PROMPT_EN;
+}
 
 export const TOOLS = [
   {
@@ -101,26 +123,28 @@ export const TOOLS = [
 /** Executes a tool call and returns { hits, text } where text is fed back to the model. */
 export async function runTool(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  lang: Lang = 'en'
 ): Promise<{ hits: SearchHit[]; text: string }> {
   let hits: SearchHit[] = [];
   try {
     switch (name) {
       case 'search_scripture':
-        hits = await vectorSearch(String(args.query ?? ''), clampK(args.k, 8), 'verse');
+        hits = await vectorSearch(String(args.query ?? ''), clampK(args.k, 8), 'verse', lang);
         break;
       case 'keyword_search':
-        hits = await fulltextSearch(String(args.query ?? ''), clampK(args.k, 8));
+        hits = await fulltextSearch(String(args.query ?? ''), clampK(args.k, 8), lang);
         break;
       case 'search_chapters':
-        hits = await vectorSearch(String(args.query ?? ''), clampK(args.k, 6), 'chapter');
+        hits = await vectorSearch(String(args.query ?? ''), clampK(args.k, 6), 'chapter', lang);
         break;
       case 'get_passage':
         hits = await getPassage(
           String(args.book ?? ''),
           Number(args.chapter),
           args.verse_start != null ? Number(args.verse_start) : undefined,
-          args.verse_end != null ? Number(args.verse_end) : undefined
+          args.verse_end != null ? Number(args.verse_end) : undefined,
+          lang
         );
         break;
       default:
@@ -130,7 +154,7 @@ export async function runTool(
     return { hits: [], text: `Tool error: ${(err as Error).message}` };
   }
 
-  if (hits.length === 0) return { hits, text: 'No matching scripture found.' };
+  if (hits.length === 0) return { hits, text: t(lang, 'noScripture') };
   const text = hits
     .map((h) => `(${h.ref}) ${h.text}`)
     .join('\n');

@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
     "data:fetch": "node scripts/fetch-bible.mjs",
     "data:fetch-cs": "node scripts/fetch-bible-cs.mjs",
     "data:embed": "node scripts/build-embeddings.mjs",

@@ -13,6 +13,7 @@
 
 import { getStore, type Store } from './store';
 import { embedQuery } from './embedder';
+import { nearest } from './dot-scan';
 import { BOOKS_EN, type Lang } from './i18n';
 import type { SearchHit, Verse } from './types';
 
@@ -209,12 +210,6 @@ export async function fulltextSearch(
 // Semantic (vector) search — cosine over int8 embeddings (English space).
 // ---------------------------------------------------------------------------
 
-function dotI8(vecs: Int8Array, offset: number, q: Float32Array, dim: number): number {
-  let s = 0;
-  for (let d = 0; d < dim; d++) s += (vecs[offset + d] / 127) * q[d];
-  return s;
-}
-
 export type VectorLevel = 'verse' | 'chapter';
 
 export async function vectorSearch(
@@ -225,17 +220,11 @@ export async function vectorSearch(
 ): Promise<SearchHit[]> {
   const store = await getStore();
   const q = await embedQuery(query);
-  const dim = store.dim;
 
   if (level === 'chapter') {
     const { chapters, verses } = store.bible;
-    const vecs = store.chapterVecs;
-    const scored = chapters.map((ch) => ({
-      ch,
-      score: dotI8(vecs, ch.ci * dim, q, dim),
-    }));
-    scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, k).map(({ ch, score }) => {
+    return nearest(store.chapterVecs, q, k).map(({ i, score }) => {
+      const ch = chapters[i];
       const first = verses[ch.verseStart];
       const nVerses = ch.verseEnd - ch.verseStart + 1;
       const ref = `${bookName(store, ch.bi, lang)} ${ch.chapter}`;
@@ -256,16 +245,7 @@ export async function vectorSearch(
   }
 
   const { verses } = store.bible;
-  const vecs = store.verseVecs;
-  // Full scan over 31k verses is a few ms; no ANN index needed.
-  const scored: Array<{ i: number; score: number }> = new Array(verses.length);
-  for (let i = 0; i < verses.length; i++) {
-    scored[i] = { i, score: dotI8(vecs, i * dim, q, dim) };
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored
-    .slice(0, k)
-    .map(({ i, score }) => hitFromVerse(store, verses[i], score, lang));
+  return nearest(store.verseVecs, q, k).map(({ i, score }) => hitFromVerse(store, verses[i], score, lang));
 }
 
 // ---------------------------------------------------------------------------

@@ -136,6 +136,8 @@ components/App.tsx       # sidebar + thread + composer, localStorage persistence
 lib/
   store.ts               # loads Bible + int8 embeddings (+ Czech overlay) into memory (cached)
   search.ts              # BM25 full-text + int8 cosine vector search + passage lookup (language-aware)
+  dot-scan.ts            # the vector scan: WebAssembly SIMD, with the embeddings in its memory
+  dot-scan.hex           # its source: machine code, checked with zerolang (`npm test` compares both)
   embedder.ts            # runtime query embedding via bundled local model
   llm.ts                 # OpenAI-compatible client, tool defs + dispatcher, per-language prompts
   i18n.ts                # EN/CS UI + server strings, book names, language persistence

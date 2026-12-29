@@ -1,0 +1,37 @@
+0000: 00 61 73 6d                                                                            ; magic \0asm
+0004: 01 00 00 00                                                                            ; version 1
+0008: 01 07                                                                                  ; type section
+000a: 01 60 02 7f 7f 01 7f                                                                   ; 1 type: (vp: i32, n: i32) -> (status: i32)
+0011: 03 02                                                                                  ; function section
+0013: 01 00                                                                                  ; 1 function, type 0
+0015: 05 06                                                                                  ; memory section
+0017: 01 01 80 02 80 02                                                                      ; 1 memory, min 256, max 256 (16777216 bytes)
+001d: 07 11                                                                                  ; export section
+001f: 02 06 6d 65 6d 6f 72 79 02 00                                                          ; export "memory" -> mem 0
+0029: 04 73 63 61 6e 00 00                                                                   ; export "scan" -> func 0
+0030: 0a 9d 02                                                                               ; code section
+0033: 01 9a 02                                                                               ; 1 body
+0036: 02 05 7f 02 7b                                                                         ; locals 2..6 i32 (i, op, j, p, q), 7..8 v128 (d, a)
+003b: 20 01 45 04 40 41 00 0f 0b                                                             ; if n == 0 return 0
+0044: 20 01 41 80 fe 01 4b 04 40 41 01 0f 0b                                                 ; if n >u 32512 return 1
+0051: 41 80 08 21 03                                                                         ; op = 1024
+0056: 03 40                                                                                  ; loop over vectors
+0058: 20 03 41 fc ff 07 4b 04 40 41 01 0f 0b                                                 ; if op >u 131068 return 1
+0065: 41 00 fd 11 21 07                                                                      ; d = 0
+006b: 41 00 21 04                                                                            ; j = 0
+006f: 03 40                                                                                  ; loop over 32 dimensions
+0071: 20 00 20 04 6a 22 05 41 e0 ff ff 07 4b 04 40 41 01 0f 0b                               ; p = vp + j; if p >u 16777184 return 1
+0084: 20 04 41 01 74 21 06                                                                   ; q = j * 2
+008b: 20 07 20 05 fd 01 00 00 20 06 fd 00 00 00 fd ba 01 fd ae 01 21 07                      ; d += dot(load8x8_s(p + 0), query[q + 0])
+00a1: 20 07 20 05 fd 01 00 08 20 06 fd 00 00 10 fd ba 01 fd ae 01 21 07                      ; d += dot(load8x8_s(p + 8), query[q + 16])
+00b7: 20 07 20 05 fd 01 00 10 20 06 fd 00 00 20 fd ba 01 fd ae 01 21 07                      ; d += dot(load8x8_s(p + 16), query[q + 32])
+00cd: 20 07 20 05 fd 01 00 18 20 06 fd 00 00 30 fd ba 01 fd ae 01 21 07                      ; d += dot(load8x8_s(p + 24), query[q + 48])
+00e3: 20 04 41 20 6a 22 04 41 80 03 49 0d 00 0b                                              ; j += 32; br_if loop (j <u 384); end
+00f1: 20 07 20 07 20 07 fd 0d 08 09 0a 0b 0c 0d 0e 0f 00 01 02 03 04 05 06 07 fd ae 01 21 07 ; d += swap halves
+010e: 20 03                                                                                  ; op
+0110: 20 07 20 07 20 07 fd 0d 04 05 06 07 00 01 02 03 0c 0d 0e 0f 08 09 0a 0b fd ae 01       ; d + swap pairs
+012b: fd 1b 00 36 02 00                                                                      ; i32.store(op, lane 0)
+0131: 20 00 41 80 03 6a 21 00                                                                ; vp += 384
+0139: 20 03 41 04 6a 21 03                                                                   ; op += 4
+0140: 20 02 41 01 6a 22 02 20 01 49 0d 00 0b                                                 ; i += 1; br_if loop (i <u n); end
+014d: 41 00 0b                                                                               ; return 0, end

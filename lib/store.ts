@@ -8,6 +8,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createIndex } from './dot-scan';
 import type { Bible, EmbeddingsMeta } from './types';
 
 export interface Store {
@@ -68,17 +69,7 @@ async function loadStore(): Promise<Store> {
   const bible = JSON.parse(bibleRaw) as Bible;
   const meta = JSON.parse(metaRaw) as EmbeddingsMeta;
 
-  // Wrap the file buffers as Int8Array views without copying.
-  const verseVecs = new Int8Array(
-    verseBuf.buffer,
-    verseBuf.byteOffset,
-    verseBuf.byteLength
-  );
-  const chapterVecs = new Int8Array(
-    chapterBuf.buffer,
-    chapterBuf.byteOffset,
-    chapterBuf.byteLength
-  );
+  const { verseVecs, chapterVecs } = createIndex(verseBuf, chapterBuf);
 
   const cs = await loadCzech(bible.verses.length, bible.books.length);
 
